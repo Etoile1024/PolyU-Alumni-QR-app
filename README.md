@@ -1,4 +1,4 @@
-# Unofficial PolyU Alumni QR
+# Unofficial PolyU Alumni QR app
 
 The app for iPhone and iPad (iOS and iPadOS 17+) and Android (8.0+). This app contains a widget that can refresh the campus code while the screen is closed.
 

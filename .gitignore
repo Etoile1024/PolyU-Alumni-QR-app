@@ -1,0 +1,43 @@
+# Flutter and Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub/
+**/build/
+/coverage/
+
+# Android
+.gradle/
+.kotlin/
+local.properties
+key.properties
+/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+
+# Xcode and IDE settings
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.idea/
+*.iml
+.DS_Store
+
+# Packaged builds
+*.apk
+*.aab
+*.ipa
+*.xcarchive/
+
+# Local credentials, signing files and traffic captures
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.p8
+*.mobileprovision
+*.provisionprofile
+*.burp
+*.burp.*
+*.har

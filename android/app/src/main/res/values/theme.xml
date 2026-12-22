@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background">#F1F3F9</color>
+    <color name="heading">#171F39</color>
+    <color name="slate">#505A72</color>
+    <color name="primary">#344C85</color>
+    <color name="widget_surface">#F1F3F9</color>
+    <color name="widget_text">#171F39</color>
+
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/primary</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>

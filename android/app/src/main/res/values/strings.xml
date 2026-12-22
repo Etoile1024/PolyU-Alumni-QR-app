@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Alumni QR</string>
+    <string name="portal_title">PolyU Alumni Portal</string>
+    <string name="portal_done">Close</string>
+    <string name="portal_help">Sign in and open Campus Access QR Code on your eCard. You can set up automatic sign-in after connecting.</string>
+    <string name="widget_verify">Tap to sign in</string>
+    <string name="portal_link_blocked">Use the Alumni NetID sign-in option in this app.</string>
+    <string name="update_webview">Update Android System WebView to connect your eCard.</string>
+    <string name="reading_pass">Connecting your eCard…</string>
+    <string name="portal_connect_failed">Couldn’t connect the eCard. Close the code and tap Campus Access QR Code to try again.</string>
+    <string name="widget_description">Your one-day PolyU Alumni campus access QR code.</string>
+    <string name="widget_today">Valid %1$s HKT</string>
+    <string name="widget_connect">Tap to connect your eCard</string>
+    <string name="widget_waiting">Tap to refresh today’s code</string>
+    <string name="code_content_description">PolyU campus access QR code</string>
+    <string name="pair_failed_code_date">PolyU did not return a code for today. Try again in the portal.</string>
+</resources>

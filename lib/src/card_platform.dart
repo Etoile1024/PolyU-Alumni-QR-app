@@ -9,6 +9,7 @@ class CardState {
     : paired = data['paired'] == true,
       saved = data['saved'] == true,
       requiresVerification = data['verify'] == true,
+      canRetrySavedLogin = data['canRetrySavedLogin'] == true,
       running = data['running'] == true,
       queued = data['queued'] == true,
       failed = data['failed'] == true,
@@ -18,6 +19,7 @@ class CardState {
   final bool paired;
   final bool saved;
   final bool requiresVerification;
+  final bool canRetrySavedLogin;
   final bool running;
   final bool queued;
   final bool failed;
@@ -62,6 +64,9 @@ abstract final class CardPlatform {
 
   static Future<void> refresh({required bool force}) =>
       channel.invokeMethod<void>('refresh', {'force': force});
+
+  static Future<void> retrySavedLogin() =>
+      channel.invokeMethod<void>('retrySavedLogin');
 
   static Future<void> updateLogin(LoginUpdate update) =>
       channel.invokeMethod<void>('login', {

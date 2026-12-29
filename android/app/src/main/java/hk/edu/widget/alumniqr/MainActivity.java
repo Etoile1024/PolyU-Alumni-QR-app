@@ -65,6 +65,7 @@ public final class MainActivity extends FlutterFragmentActivity {
                     data.put("paired", pairing != null);
                     data.put("saved", pairing != null && pairing.hasLogin());
                     data.put("verify", pairing != null && pairing.signInRequired());
+                    data.put("canRetrySavedLogin", pairing != null && pairing.hasLogin() && pairing.signInRequired());
                     data.put("running", running);
                     data.put("queued", queued);
                     data.put("failed", failed && pairing != null && !pairing.pass().isCurrent());
@@ -81,6 +82,16 @@ public final class MainActivity extends FlutterFragmentActivity {
                 case "refresh" -> {
                     if (Boolean.TRUE.equals(call.argument("force"))) RefreshWorker.enqueue(this, true);
                     else RefreshWorker.enqueueIfDue(this);
+                    result.success(null);
+                }
+                case "retrySavedLogin" -> {
+                    if (pairing == null || !pairing.hasLogin() || !pairing.signInRequired()
+                            || !store.replace(pairing, pairing.resumed())) {
+                        result.error("changed", "The card changed. Try again.", null);
+                        return;
+                    }
+                    RefreshWorker.enqueue(this, true);
+                    QrWidget.renderAll(this);
                     result.success(null);
                 }
                 case "login" -> {

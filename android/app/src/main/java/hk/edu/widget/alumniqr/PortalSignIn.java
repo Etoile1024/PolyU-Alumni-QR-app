@@ -2,6 +2,7 @@ package hk.edu.widget.alumniqr;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,6 +11,7 @@ import android.webkit.CookieManager;
 import android.webkit.WebMessage;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -27,7 +29,8 @@ final class PortalSignIn extends WebViewClient {
     private static final String REALM = "/realms/iam-alumni-id";
     private static final String ADFS = "https://adfs.polyu.edu.hk";
     private static final String AUTHORIZE = "/adfs/oauth2/authorize/";
-    private static final String RETURN = IDENTITY + REALM + "/broker/adfs/endpoint";
+    private static final String BROKER_CALLBACK = IDENTITY + REALM + "/broker/adfs/endpoint";
+    private static final String PORTAL_CALLBACK = PortalClient.ORIGIN + "/api/auth/callback/keycloak";
 
     private static final String START_LOGIN = """
             (async () => {
@@ -98,7 +101,10 @@ final class PortalSignIn extends WebViewClient {
     private volatile Result result;
     private boolean started;
     private boolean choseNetId;
-    private volatile boolean submitted;
+    private int pageLoads;
+    private int preparedPage = -1;
+    private int submissionPage;
+    private volatile PassStore.Pairing submittedPairing;
 
     PortalSignIn(PassStore store, PassStore.Pairing pairing) {
         this.store = store;
@@ -154,7 +160,7 @@ final class PortalSignIn extends WebViewClient {
             settings.setDomStorageEnabled(true);
             CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
             browser.setWebViewClient(this);
-            main.postDelayed(() -> finish(submitted ? Result.VERIFY : Result.RETRY), 60_000);
+            main.postDelayed(() -> finish(Result.RETRY), 60_000);
             browser.loadUrl(START);
         } catch (RuntimeException error) {
             finish(Result.RETRY);
@@ -179,7 +185,8 @@ final class PortalSignIn extends WebViewClient {
         String path = uri.getEncodedPath();
         if (PortalClient.ORIGIN.equals(origin)) return true;
         if (IDENTITY.equals(origin)) return path != null && path.startsWith(REALM + "/");
-        return ADFS.equals(origin) && AUTHORIZE.equals(path) && RETURN.equals(uri.getQueryParameter("redirect_uri"));
+        return ADFS.equals(origin) && AUTHORIZE.equals(path)
+                && BROKER_CALLBACK.equals(uri.getQueryParameter("redirect_uri"));
     }
 
     @Override
@@ -191,58 +198,87 @@ final class PortalSignIn extends WebViewClient {
 
     @Override
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-        if (request.isForMainFrame()) finish(submitted ? Result.VERIFY : Result.RETRY);
+        if (view == browser && request.isForMainFrame()) finish(Result.RETRY);
+    }
+
+    @Override
+    public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+        if (view != browser || !request.isForMainFrame()) return;
+        int status = response.getStatusCode();
+        finish(status == 401 || status == 403 ? Result.VERIFY : Result.RETRY);
     }
 
     @Override
     public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
-        finish(submitted ? Result.VERIFY : Result.RETRY);
+        finish(Result.RETRY);
         return true;
+    }
+
+    @Override
+    public void onPageStarted(WebView view, String url, Bitmap favicon) {
+        if (view == browser) pageLoads++;
     }
 
     @Override
     public void onPageFinished(WebView view, String url) {
         if (view != browser || !url.equals(view.getUrl())) return;
         Uri uri = Uri.parse(url);
+        String address = "https://" + uri.getEncodedAuthority() + uri.getEncodedPath();
         if (!allowed(uri)) {
             finish(Result.VERIFY);
-        } else if (url.equals(START) && !started) {
-            started = true;
-            view.evaluateJavascript(START_LOGIN, null);
-        } else if (started && url.startsWith(PortalClient.ORIGIN + "/enus/secure")) {
+        } else if (url.equals(START)) {
+            if (!started) {
+                started = true;
+                view.evaluateJavascript(START_LOGIN, null);
+            }
+        } else if (started && (address.equals(PortalClient.ORIGIN + "/enus/secure")
+                || address.startsWith(PortalClient.ORIGIN + "/enus/secure/"))) {
             finish(Result.SUCCESS);
-        } else if (!choseNetId && url.startsWith(IDENTITY + REALM + "/protocol/openid-connect/auth")) {
+        } else if (address.equals(BROKER_CALLBACK) || address.equals(PORTAL_CALLBACK)) {
+            // A callback may still be handing off the authenticated session.
+            return;
+        } else if (!choseNetId && address.equals(IDENTITY + REALM + "/protocol/openid-connect/auth")) {
             choseNetId = true;
             view.evaluateJavascript(CHOOSE_NETID, ok -> {
                 if (!"true".equals(ok)) finish(Result.VERIFY);
             });
-        } else if (choseNetId && !submitted && url.startsWith(ADFS + AUTHORIZE)) {
-            view.evaluateJavascript(PREPARE_FORM, ok -> submit(view, url, ok));
+        } else if (choseNetId && address.equals(ADFS + AUTHORIZE)) {
+            if (submittedPairing == null && preparedPage != pageLoads) {
+                int formPage = pageLoads;
+                preparedPage = formPage;
+                view.evaluateJavascript(PREPARE_FORM, ok -> submit(view, url, formPage, ok));
+            } else if (submittedPairing != null && pageLoads > submissionPage
+                    && uri.getQueryParameter("ssoCookie") == null) {
+                finish(Result.VERIFY);
+            }
         } else {
             finish(Result.VERIFY);
         }
     }
 
-    private void submit(WebView view, String url, String ready) {
-        if (view != browser || submitted || !url.equals(view.getUrl())) return;
+    private void submit(WebView view, String url, int formPage, String ready) {
+        if (view != browser || submittedPairing != null || pageLoads != formPage || !url.equals(view.getUrl())) return;
         if (!"true".equals(ready)) {
             finish(Result.VERIFY);
             return;
         }
         try {
-            String login = store.beginSignIn(pairing);
+            PassStore.Pairing attempt = pairing.signInStarted(System.currentTimeMillis());
+            String login = store.beginSignIn(pairing, attempt);
             if (login == null) {
                 finish(Result.CANCELLED);
                 return;
             }
-            submitted = true;
+            submittedPairing = attempt;
+            submissionPage = formPage;
             view.postWebMessage(new WebMessage(login), Uri.parse(ADFS));
         } catch (GeneralSecurityException | IOException | RuntimeException error) {
-            finish(Result.VERIFY);
+            finish(Result.RETRY);
         }
     }
 
     PassStore.Pairing currentPairing() {
-        return submitted ? pairing.paused() : pairing;
+        PassStore.Pairing attempt = submittedPairing;
+        return attempt == null ? pairing : attempt;
     }
 }

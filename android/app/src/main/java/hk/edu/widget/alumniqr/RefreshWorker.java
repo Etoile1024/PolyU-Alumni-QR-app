@@ -53,9 +53,7 @@ public final class RefreshWorker extends Worker {
         Context context = getApplicationContext();
         PassStore store = new PassStore(context);
         PassStore.Pairing pairing = store.read();
-        // A network retry may use a session obtained just before a dropped connection.
-        // A paused pairing can never trigger another password submission.
-        if (pairing == null || pairing.signInRequired() && getRunAttemptCount() == 0
+        if (pairing == null || pairing.signInRequired()
                 || pairing.pass().isCurrent() && !getInputData().getBoolean(FORCE, false)) {
             return Result.success();
         }
@@ -66,7 +64,9 @@ public final class RefreshWorker extends Worker {
             try {
                 pass = client.refresh(pairing);
             } catch (PortalClient.SignInRequired expired) {
-                if (pairing.signInRequired() || !pairing.hasLogin()) return pause(store, pairing);
+                if (!pairing.hasLogin()) return pause(store, pairing);
+                // Check for a session on every retry before sending another password.
+                if (pairing.inSignInCooldown(System.currentTimeMillis())) return retryNetwork();
                 signIn = new PortalSignIn(store, pairing);
                 if (isStopped()) return Result.success();
                 PortalSignIn.Result outcome = signIn.run(context);
@@ -77,8 +77,8 @@ public final class RefreshWorker extends Worker {
                 if (!pairing.equals(store.read())) return Result.success();
                 try {
                     pass = client.refresh(pairing);
-                } catch (PortalClient.SignInRequired rejected) {
-                    return pause(store, pairing);
+                } catch (PortalClient.SignInRequired sessionPending) {
+                    return retryNetwork();
                 }
             }
             if (!isStopped() && store.replace(pairing, pairing.withPass(pass))) {
@@ -106,6 +106,7 @@ public final class RefreshWorker extends Worker {
     }
 
     private Result retryNetwork() {
-        return getRunAttemptCount() < 2 ? Result.retry() : Result.failure();
+        // The default 30-second exponential backoff gives an interrupted login time to recover.
+        return getRunAttemptCount() < 4 ? Result.retry() : Result.failure();
     }
 }

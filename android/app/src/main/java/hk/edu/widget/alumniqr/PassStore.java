@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.util.concurrent.TimeUnit;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -23,11 +24,13 @@ final class PassStore {
     private static final String PREFS = "alumni_pass";
     private static final String ENTRY = "pass";
     private static final int IV_LENGTH = 12;
+    private static final long SIGN_IN_COOLDOWN = TimeUnit.MINUTES.toMillis(5);
     private static final Object LOCK = new Object();
 
-    record Pairing(String account, CampusPass pass, String sealedLogin, boolean signInRequired) {
+    record Pairing(String account, CampusPass pass, String sealedLogin, boolean signInRequired,
+                   long lastSignInAt) {
         Pairing(String account, CampusPass pass) {
-            this(account, pass, "", false);
+            this(account, pass, "", false, 0);
         }
 
         boolean hasLogin() {
@@ -35,11 +38,23 @@ final class PassStore {
         }
 
         Pairing withPass(CampusPass updated) {
-            return new Pairing(account, updated, sealedLogin, false);
+            return new Pairing(account, updated, sealedLogin, false, 0);
         }
 
         Pairing paused() {
-            return new Pairing(account, pass, sealedLogin, true);
+            return new Pairing(account, pass, sealedLogin, true, 0);
+        }
+
+        Pairing resumed() {
+            return new Pairing(account, pass, sealedLogin, false, 0);
+        }
+
+        Pairing signInStarted(long now) {
+            return new Pairing(account, pass, sealedLogin, false, now);
+        }
+
+        boolean inSignInCooldown(long now) {
+            return lastSignInAt > 0 && now >= lastSignInAt && now - lastSignInAt < SIGN_IN_COOLDOWN;
         }
     }
 
@@ -75,17 +90,20 @@ final class PassStore {
                 sealed = encrypt(login);
             }
             return replace(expected, new Pairing(expected.account(), expected.pass(), sealed,
-                    sealed.isEmpty() && expected.signInRequired()));
+                    sealed.isEmpty() && expected.signInRequired(), 0));
         }
     }
 
-    // Commit the pause before sending the password. A killed worker must not submit it again.
-    String beginSignIn(Pairing expected) throws GeneralSecurityException, IOException {
+    // Keep retries from resending a password immediately after an interrupted sign-in.
+    String beginSignIn(Pairing expected, Pairing started) throws GeneralSecurityException, IOException {
         synchronized (LOCK) {
-            if (!expected.hasLogin() || expected.signInRequired() || !replace(expected, expected.paused())) {
+            if (!expected.hasLogin() || expected.signInRequired() || expected.inSignInCooldown(started.lastSignInAt())
+                    || !expected.equals(readLocked())) {
                 return null;
             }
-            return decrypt(expected.sealedLogin());
+            String login = decrypt(expected.sealedLogin());
+            saveLocked(started);
+            return login;
         }
     }
 
@@ -113,7 +131,8 @@ final class PassStore {
         try {
             JSONObject data = new JSONObject(decrypt(saved));
             return new Pairing(data.getString("account"), CampusPass.fromResponse(data),
-                    data.optString("login", ""), data.optBoolean("signInRequired", false));
+                    data.optString("login", ""), data.optBoolean("signInRequired", false),
+                    data.optLong("lastSignInAt", 0));
         } catch (GeneralSecurityException | IOException | JSONException | RuntimeException error) {
             return null;
         }
@@ -129,6 +148,7 @@ final class PassStore {
             data.put("qrCode", pass.value());
             data.put("login", pairing.sealedLogin());
             data.put("signInRequired", pairing.signInRequired());
+            data.put("lastSignInAt", pairing.lastSignInAt());
         } catch (JSONException error) {
             throw new IOException(error);
         }

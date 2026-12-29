@@ -12,6 +12,39 @@ void main() {
     () => messenger.setMockMethodCallHandler(CardPlatform.channel, null),
   );
 
+  testWidgets('a paused saved login can be retried without re-entering it', (
+    tester,
+  ) async {
+    var retried = false;
+    messenger.setMockMethodCallHandler(CardPlatform.channel, (call) async {
+      switch (call.method) {
+        case 'state':
+          return {
+            'paired': true,
+            'saved': true,
+            'verify': !retried,
+            'canRetrySavedLogin': !retried,
+            'queued': retried,
+          };
+        case 'retrySavedLogin':
+          expect(call.arguments, isNull);
+          retried = true;
+          return null;
+        default:
+          fail('Unexpected call to ${call.method}');
+      }
+    });
+    await tester.pumpWidget(const AlumniApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Open PolyU Portal'), findsOneWidget);
+    await tester.tap(find.text('Retry saved login'));
+    await tester.pumpAndSettle();
+    expect(retried, isTrue);
+    expect(find.text('Retry saved login'), findsNothing);
+    expect(find.text('Waiting to refresh your code.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'expired codes stay hidden, and automatic sign-in can be configured',
     (tester) async {

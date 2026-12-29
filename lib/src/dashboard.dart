@@ -161,8 +161,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     if ((working && paired) || card?.running == true) {
       return 'Refreshing your code…';
     }
-    if (card?.queued == true) return 'Waiting for a connection to refresh.';
+    if (card?.queued == true) return 'Waiting to refresh your code.';
     if (verify) {
+      if (card?.canRetrySavedLogin == true) {
+        return 'Try your saved login again or open the PolyU Portal to sign in.';
+      }
       return 'Sign in to PolyU or update your saved login to resume daily refresh.';
     }
     if (card?.failed == true) {
@@ -296,6 +299,13 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                             needsPortal ? 'Open PolyU Portal' : 'Refresh code',
                           ),
                         ),
+                        if (card?.canRetrySavedLogin == true)
+                          OutlinedButton(
+                            onPressed: busy || card?.queued == true
+                                ? null
+                                : () => perform(CardPlatform.retrySavedLogin),
+                            child: const Text('Retry saved login'),
+                          ),
                       ],
                     ),
                   ),
